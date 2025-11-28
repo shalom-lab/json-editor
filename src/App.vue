@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import JsonEditor from './components/JsonEditor.vue'
 
 type JsonValue =
@@ -57,6 +57,13 @@ const panelVisibility = reactive<Record<PanelKey, boolean>>({
   editor: true,
   preview: true,
 })
+const previewWidth = ref(320)
+const minPreviewWidth = 240
+const maxPreviewWidth = 720
+const resizerWidth = 8
+const isResizing = ref(false)
+let resizeStartX = 0
+let resizeStartWidth = 0
 
 function cloneJson(value?: JsonValue): JsonValue {
   return JSON.parse(JSON.stringify(value ?? {}))
@@ -80,8 +87,20 @@ const sidebarSections = computed(() => [
 const gridTemplateColumns = computed(() => {
   const columns: string[] = []
   if (panelVisibility.sidebar) columns.push('260px')
-  if (panelVisibility.editor) columns.push('1fr')
-  if (panelVisibility.preview) columns.push('320px')
+
+  const hasEditor = panelVisibility.editor
+  const hasPreview = panelVisibility.preview
+
+  if (hasEditor && hasPreview) {
+    columns.push('minmax(0, 1fr)')
+    columns.push(`${resizerWidth}px`)
+    columns.push(`${previewWidth.value}px`)
+  } else if (hasEditor) {
+    columns.push('1fr')
+  } else if (hasPreview) {
+    columns.push(`${previewWidth.value}px`)
+  }
+
   return columns.length ? columns.join(' ') : '1fr'
 })
 
@@ -178,6 +197,37 @@ const panelButtonLabel: Record<PanelKey, string> = {
 }
 
 const panelButtons = Object.entries(panelButtonLabel) as Array<[PanelKey, string]>
+
+const startResize = (event: MouseEvent) => {
+  if (!panelVisibility.editor || !panelVisibility.preview) return
+  event.preventDefault()
+  isResizing.value = true
+  resizeStartX = event.clientX
+  resizeStartWidth = previewWidth.value
+  window.addEventListener('mousemove', handleResize)
+  window.addEventListener('mouseup', stopResize)
+}
+
+const handleResize = (event: MouseEvent) => {
+  if (!isResizing.value) return
+  const delta = event.clientX - resizeStartX
+  const nextWidth = Math.min(
+    maxPreviewWidth,
+    Math.max(minPreviewWidth, resizeStartWidth - delta)
+  )
+  previewWidth.value = nextWidth
+}
+
+const stopResize = () => {
+  if (!isResizing.value) return
+  isResizing.value = false
+  window.removeEventListener('mousemove', handleResize)
+  window.removeEventListener('mouseup', stopResize)
+}
+
+onBeforeUnmount(() => {
+  stopResize()
+})
 </script>
 
 <template>
@@ -293,6 +343,12 @@ const panelButtons = Object.entries(panelButtonLabel) as Array<[PanelKey, string
       </div>
     </main>
 
+    <div
+      v-if="panelVisibility.editor && panelVisibility.preview"
+      class="panel-resizer"
+      @mousedown="startResize"
+    />
+
     <section v-if="panelVisibility.preview" class="preview-panel">
       <div class="preview-panel__header">
         <p>JSON 预览</p>
@@ -369,6 +425,28 @@ const panelButtons = Object.entries(panelButtonLabel) as Array<[PanelKey, string
   min-height: 0;
   background: var(--surface);
   color: var(--text-primary);
+}
+
+.panel-resizer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.panel-resizer::before {
+  content: '';
+  width: 2px;
+  height: 40%;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.panel-resizer:hover::before {
+  background: var(--primary);
 }
 
 .app-shell__empty {
@@ -508,6 +586,7 @@ const panelButtons = Object.entries(panelButtonLabel) as Array<[PanelKey, string
   flex-direction: column;
   padding: 1rem;
   gap: 1rem;
+  min-width: 0;
 }
 
 .editor-panel__header {
@@ -578,6 +657,7 @@ const panelButtons = Object.entries(panelButtonLabel) as Array<[PanelKey, string
   flex-direction: column;
   gap: 0.5rem;
   background: var(--surface);
+  min-width: 0;
 }
 
 .preview-panel__header {
